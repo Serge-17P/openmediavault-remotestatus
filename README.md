@@ -33,21 +33,28 @@ problem is solved.
 
 ## Installation
 
-Install the plugin **only on the server that displays the status**. It must not be
-installed on the remote servers, they only need the setup script, see below.
+The plugin is installed on **one** server only, the one that displays the status:
+
+|                  | Main server                    | Remote server                       |
+| ---------------- | ------------------------------ | ----------------------------------- |
+| Role             | Displays the status            | Is monitored                        |
+| What you do      | Install the plugin             | Paste the setup script once         |
+| What is created  | **Services \| Remote Status**  | The unprivileged user `omvstatus`   |
+
+Do not install the plugin on the remote servers.
 
 openmediavault 8 has no button to upload a package in the web interface, so the
 plugin is installed from the command line. Log in to the server as root, e.g. with
 `ssh root@SERVER`, and run these commands there:
 
 ```sh
-wget -P /tmp https://github.com/Serge-17P/openmediavault-remotestatus/releases/download/8.0.0/openmediavault-remotestatus_8.0.0_all.deb
-apt install /tmp/openmediavault-remotestatus_8.0.0_all.deb
+wget -O /tmp/remotestatus.deb https://github.com/Serge-17P/openmediavault-remotestatus/releases/download/8.0.0/openmediavault-remotestatus_8.0.0_all.deb
+apt install /tmp/remotestatus.deb
 ```
 
 If the server has no access to the internet, download the file from the releases
-page of this project on your computer, and copy it to `/tmp` on the server, e.g.
-with `scp`.
+page of this project on your computer, and copy it to `/tmp/remotestatus.deb` on
+the server, e.g. with `scp`.
 
 Finally reload the web interface in the browser with Ctrl + F5.
 
@@ -130,12 +137,15 @@ If the release notes say so, run the setup script on the remote servers again.
 
 ## Removal
 
-Remove the plugin in **System | Plugins**. The plugin never changes a remote
-server, so remove the user there yourself. Run this as root on the remote server:
+1. **On the server that displays the status:** uninstall the plugin in
+   **System | Plugins**.
+2. **On each remote server:** the plugin never changes a remote server, so the user
+   created by the setup script is still there. Log in to the remote server as root,
+   and delete the user:
 
-```sh
-userdel -r omvstatus
-```
+   ```sh
+   userdel -r omvstatus
+   ```
 
 ## Development
 
