@@ -1,0 +1,265 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: openmediavault-remotestatus\n"
+"Report-Msgid-Bugs-To: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "A dedicated unprivileged user on the remote server. It is created by the setup script."
+msgstr ""
+
+msgid "Address"
+msgstr ""
+
+msgid "Available"
+msgstr ""
+
+msgid "Available storage"
+msgstr ""
+
+msgid "CPU"
+msgstr ""
+
+msgid "CPU usage"
+msgstr ""
+
+msgid "Check the host key on the Servers page, then select the server and click the shield button."
+msgstr ""
+
+msgid "Connection timeout"
+msgstr ""
+
+msgid "Copy this script with the button above and run it as root on the remote server. It creates a user whose SSH key can only display the server status. Finally, compare the displayed fingerprints and trust the host key in the server list."
+msgstr ""
+
+msgid "Create"
+msgstr ""
+
+msgid "Created remote server."
+msgstr ""
+
+msgid "Disabled"
+msgstr ""
+
+msgid "Displays the file systems of the remote servers in a table."
+msgstr ""
+
+msgid "Displays the state, CPU usage and uptime of the remote servers in a table."
+msgstr ""
+
+msgid "Do you really want to trust this host key? Only continue if the setup script displays the same fingerprint on the remote server."
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "Enabled"
+msgstr ""
+
+msgid "Error"
+msgstr ""
+
+msgid "File Systems"
+msgstr ""
+
+msgid "Health"
+msgstr ""
+
+msgid "Highlight file systems whose usage exceeds this value in percent. Set to 0 to disable it."
+msgstr ""
+
+msgid "Host key"
+msgstr ""
+
+msgid "Internal error. See the system log for details."
+msgstr ""
+
+msgid "Interval"
+msgstr ""
+
+msgid "Last seen"
+msgstr ""
+
+msgid "Memory"
+msgstr ""
+
+msgid "Message"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
+msgid "Not trusted"
+msgstr ""
+
+msgid "Notification delay"
+msgstr ""
+
+msgid "Offline"
+msgstr ""
+
+msgid "Online"
+msgstr ""
+
+msgid "Please use a dedicated SSH certificate for this purpose."
+msgstr ""
+
+msgid "Please wait, the servers are being queried ..."
+msgstr ""
+
+msgid "Query the servers now"
+msgstr ""
+
+msgid "Query the servers periodically."
+msgstr ""
+
+msgid "Reboot required"
+msgstr ""
+
+msgid "Remote Servers"
+msgstr ""
+
+msgid "Remote Status"
+msgstr ""
+
+msgid "Remote Storage"
+msgstr ""
+
+msgid "Restricted key"
+msgstr ""
+
+msgid "SSH certificate"
+msgstr ""
+
+msgid "SSH port"
+msgstr ""
+
+msgid "Server"
+msgstr ""
+
+msgid "Servers"
+msgstr ""
+
+msgid "Services"
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "Setup"
+msgstr ""
+
+msgid "Setup script"
+msgstr ""
+
+msgid "Show the setup script for the remote server"
+msgstr ""
+
+msgid "Size"
+msgstr ""
+
+msgid "State"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "Temperature"
+msgstr ""
+
+msgid "The SSH key is not installed yet. Apply the pending configuration changes."
+msgstr ""
+
+msgid "The SSH key is not restricted. Run the setup script on the server."
+msgstr ""
+
+msgid "The configuration of the server is invalid."
+msgstr ""
+
+msgid "The connection failed."
+msgstr ""
+
+msgid "The connection timed out."
+msgstr ""
+
+msgid "The connection was refused. Check the SSH port."
+msgstr ""
+
+msgid "The host key has changed. Check this before you trust the new key."
+msgstr ""
+
+msgid "The host name could not be resolved."
+msgstr ""
+
+msgid "The host name or IP address. Any address that is reachable from this server can be used, e.g. in a Tailscale, WireGuard or local network."
+msgstr ""
+
+msgid "The server closed the connection."
+msgstr ""
+
+msgid "The server does not answer."
+msgstr ""
+
+msgid "The server has not been queried recently."
+msgstr ""
+
+msgid "The server rejected the user or the SSH key."
+msgstr ""
+
+msgid "The time between two queries in minutes."
+msgstr ""
+
+msgid "The time in minutes a server must be offline before a notification is sent. Notifications can be enabled or disabled in the system notification settings."
+msgstr ""
+
+msgid "The time in seconds after which a server is considered to be offline."
+msgstr ""
+
+msgid "There is no route to the server. Is the VPN connected?"
+msgstr ""
+
+msgid "Trust the host key"
+msgstr ""
+
+msgid "Type"
+msgstr ""
+
+msgid "Unexpected reply. Run the setup script on the server again."
+msgstr ""
+
+msgid "Unknown"
+msgstr ""
+
+msgid "Updated remote server."
+msgstr ""
+
+msgid "Updated remote status settings."
+msgstr ""
+
+msgid "Updates"
+msgstr ""
+
+msgid "Uptime"
+msgstr ""
+
+msgid "Usage warning threshold"
+msgstr ""
+
+msgid "Used"
+msgstr ""
+
+msgid "User name"
+msgstr ""
+
+msgid "Version"
+msgstr ""
+
+msgid "Warning"
+msgstr ""
+
+msgid "degraded"
+msgstr ""
+
+msgid "recovering"
+msgstr ""

@@ -1,0 +1,775 @@
+#!/usr/bin/env python3
+#
+# This file is part of openmediavault-remotestatus.
+#
+# @license   https://www.gnu.org/licenses/gpl.html GPL Version 3
+# @author    Serge-17P
+# @copyright Copyright (c) 2026 Serge-17P
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+"""Collect the status of remote servers via SSH and cache the result.
+
+No shell is involved on the local side, all commands are executed with an
+argument list. Everything that is received from a remote server is treated
+as untrusted data: its size is limited and the values are sanitized.
+"""
+
+import argparse
+import base64
+import binascii
+import concurrent.futures
+import hashlib
+import json
+import math
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+RUN_DIR = "/run/openmediavault-remotestatus"
+ALERTS_FILE = "/var/lib/openmediavault-remotestatus/alerts.json"
+PROBE_FILE = "/usr/share/openmediavault/remotestatus/probe.sh"
+PROBE_HEADER = "OMV-REMOTESTATUS 1"
+# Time granted to the remote command in addition to the connect timeout.
+PROBE_TIMEOUT = 35
+ENVIRONMENT = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+MAX_OUTPUT = 256 * 1024
+MAX_LINE = 4096
+MAX_FILESYSTEMS = 128
+MAX_ARRAYS = 64
+MAX_WORKERS = 8
+MAX_NUMBER = 2**63 - 1
+
+UUID_RE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    re.IGNORECASE,
+)
+ADDRESS_RE = re.compile(r"[A-Za-z0-9:][A-Za-z0-9._:-]{0,252}")
+USERNAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,31}")
+# Supported host key types in order of preference, together with the
+# signature algorithms to use.
+HOST_KEY_ALGORITHMS = {
+    "ssh-ed25519": "ssh-ed25519",
+    "ecdsa-sha2-nistp256": "ecdsa-sha2-nistp256",
+    "ecdsa-sha2-nistp384": "ecdsa-sha2-nistp384",
+    "ecdsa-sha2-nistp521": "ecdsa-sha2-nistp521",
+    "ssh-rsa": "rsa-sha2-512,rsa-sha2-256",
+}
+DF_RE = re.compile(
+    r"(\S.*?)\s+([\w.+-]+)\s+(\d+)\s+(\d+)\s+(-?\d+|-)\s+(\d+%|-)\s+(/.*)"
+)
+ARRAY_RE = re.compile(r"(md[\w.-]{1,64}) : (active|inactive)\b(.*)")
+ARRAY_DISKS_RE = re.compile(r"\[(\d{1,5})/(\d{1,5})\] \[[U_]+\]")
+POOL_RE = re.compile(r"/proc/spl/kstat/zfs/([^/]+)/state:(\w+)")
+CPU_SENSORS = (
+    "coretemp", "k10temp", "zenpower", "x86_pkg_temp",
+    "cpu_thermal", "cpu-thermal", "soc_thermal", "soc-thermal",
+)
+# An alert about the usage is not cleared until the usage is lower than the
+# threshold minus this value, otherwise there could be a flood of messages.
+USAGE_HYSTERESIS = 2
+IGNORED_MOUNT_POINTS = ("/boot", "/run", "/snap", "/var/lib/docker")
+# The order matters, the first match wins.
+SSH_ERRORS = (
+    ("hostkey", "changed", "host key verification failed"),
+    ("hostkey", "changed", "host identification has changed"),
+    ("hostkey", "changed", "no matching host key type"),
+    ("error", "auth", "permission denied"),
+    ("error", "auth", "too many authentication failures"),
+    ("offline", "dns", "could not resolve hostname"),
+    ("offline", "refused", "connection refused"),
+    ("offline", "noroute", "no route to host"),
+    ("offline", "noroute", "network is unreachable"),
+    ("offline", "timeout", "timed out"),
+    ("offline", "timeout", "not responding"),
+    ("offline", "closed", "connection reset"),
+    ("offline", "closed", "connection closed"),
+    ("offline", "closed", "closed by remote host"),
+)
+
+
+class ProbeError(Exception):
+    def __init__(self, state, reason):
+        super().__init__(f"{state} ({reason})")
+        self.state = state
+        self.reason = reason
+
+
+def clean(value, max_length=128):
+    """Reduce an untrusted string to harmless printable characters."""
+    value = "".join(
+        c if c.isprintable() and c not in "<>&\"'`{}" else "?"
+        for c in value[:max_length]
+    )
+    return value.strip()
+
+
+def parse_number(value):
+    """Convert a string to a finite, non-negative number."""
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    if not math.isfinite(number) or number < 0 or number > MAX_NUMBER:
+        return None
+    return number
+
+
+def run_limited(argv, timeout, limit=MAX_OUTPUT):
+    """Run a command without a shell, limit its runtime and its output.
+    :returns: The exit code (None if the command has been killed because
+      of the timeout), the STDOUT and the STDERR output.
+    """
+    outputs = [b"", b""]
+    timed_out = threading.Event()
+
+    with subprocess.Popen(
+        argv,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=ENVIRONMENT,
+    ) as process:
+
+        def reader(index, stream):
+            chunks = []
+            size = 0
+            while True:
+                chunk = stream.read1(65536)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > limit:
+                    process.kill()
+                    break
+                chunks.append(chunk)
+            outputs[index] = b"".join(chunks)
+
+        def on_timeout():
+            timed_out.set()
+            process.kill()
+
+        timer = threading.Timer(timeout, on_timeout)
+        threads = [
+            threading.Thread(target=reader, args=(0, process.stdout)),
+            threading.Thread(target=reader, args=(1, process.stderr)),
+        ]
+        timer.start()
+        try:
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            process.wait()
+        finally:
+            timer.cancel()
+    return (
+        None if timed_out.is_set() else process.returncode,
+        outputs[0].decode("utf-8", "replace"),
+        outputs[1].decode("utf-8", "replace"),
+    )
+
+
+def get_fingerprint(key):
+    """Get the SHA256 fingerprint of a '<type> <base64>' public key."""
+    blob = base64.b64decode(key.split()[1], validate=True)
+    digest = base64.b64encode(hashlib.sha256(blob).digest()).decode()
+    return "SHA256:" + digest.rstrip("=")
+
+
+def parse_host_keys(output):
+    """Get the preferred key of a ssh-keyscan output."""
+    keys = {}
+    for line in output.splitlines():
+        parts = line[:MAX_LINE].split()
+        if line.startswith("#") or len(parts) < 3:
+            continue
+        key_type, blob = parts[1], parts[2]
+        if key_type not in HOST_KEY_ALGORITHMS:
+            continue
+        try:
+            raw = base64.b64decode(blob, validate=True)
+        except (binascii.Error, ValueError):
+            continue
+        # The type is also part of the key itself, both must match.
+        name = key_type.encode()
+        if not raw.startswith(len(name).to_bytes(4, "big") + name):
+            continue
+        keys.setdefault(key_type, f"{key_type} {blob}")
+    for key_type in HOST_KEY_ALGORITHMS:
+        if key_type in keys:
+            return keys[key_type]
+    return None
+
+
+def scan_host_key(host, timeout):
+    """Read the host key of the server. Nothing is authenticated here, the
+    key must be confirmed by the administrator before it is used."""
+    _, stdout, _ = run_limited(
+        [
+            "ssh-keyscan",
+            "-T", str(timeout),
+            "-p", str(host["sshport"]),
+            "-t", "ed25519,ecdsa,rsa",
+            "--",
+            host["address"],
+        ],
+        timeout * 3 + 5,
+    )
+    key = parse_host_keys(stdout)
+    if key is None:
+        return None
+    return {"key": key, "fingerprint": get_fingerprint(key)}
+
+
+def build_ssh_command(host, key_file, known_hosts_file, timeout, probe):
+    key_type = host["hostkey"].split()[0]
+    options = {
+        "BatchMode": "yes",
+        "CheckHostIP": "no",
+        "ClearAllForwardings": "yes",
+        "ConnectionAttempts": "1",
+        "ConnectTimeout": str(timeout),
+        "ControlMaster": "no",
+        "ControlPath": "none",
+        "GlobalKnownHostsFile": "/dev/null",
+        "HostKeyAlgorithms": HOST_KEY_ALGORITHMS[key_type],
+        "HostKeyAlias": host["uuid"].lower(),
+        "IdentitiesOnly": "yes",
+        "IdentityAgent": "none",
+        "KbdInteractiveAuthentication": "no",
+        "LogLevel": "ERROR",
+        "PasswordAuthentication": "no",
+        "PreferredAuthentications": "publickey",
+        "ServerAliveCountMax": "2",
+        "ServerAliveInterval": "5",
+        "StrictHostKeyChecking": "yes",
+        "UpdateHostKeys": "no",
+        "UserKnownHostsFile": known_hosts_file,
+        "VerifyHostKeyDNS": "no",
+    }
+    argv = ["ssh", "-F", "/dev/null", "-T", "-x", "-a"]
+    argv += ["-l", host["username"], "-p", str(host["sshport"])]
+    argv += ["-i", key_file]
+    for name, value in options.items():
+        argv += ["-o", f"{name}={value}"]
+    # The probe is ignored by the server if the key is restricted to a
+    # forced command, which is what the generated setup script does.
+    return argv + ["--", host["address"], probe]
+
+
+def classify_error(exit_code, stderr):
+    if exit_code is None:
+        return ProbeError("offline", "timeout")
+    message = stderr.lower()
+    for state, reason, pattern in SSH_ERRORS:
+        if pattern in message:
+            return ProbeError(state, reason)
+    if exit_code == 255:
+        return ProbeError("offline", "failed")
+    return ProbeError("error", "badreply")
+
+
+def parse_cpu(samples):
+    """Get the CPU usage in percent from two '/proc/stat' samples."""
+    values = []
+    for sample in samples[:2]:
+        numbers = [parse_number(v) for v in sample.split()[1:9]]
+        if len(numbers) < 4 or None in numbers:
+            return None
+        values.append(numbers)
+    if len(values) != 2 or len(values[0]) != len(values[1]):
+        return None
+    deltas = [max(b - a, 0) for a, b in zip(*values)]
+    total = sum(deltas)
+    if total <= 0:
+        return None
+    idle = deltas[3] + (deltas[4] if len(deltas) > 4 else 0)
+    return round(100 * (total - idle) / total, 1)
+
+
+def unescape_label(value):
+    """Decode the '\\x20' sequences of 'lsblk --raw'."""
+    raw = re.sub(
+        rb"\\x([0-9a-fA-F]{2})",
+        lambda m: bytes([int(m.group(1), 16)]),
+        value.encode("utf-8", "replace"),
+    )
+    return raw.decode("utf-8", "replace")
+
+
+def parse_filesystems(lines, labels):
+    result = []
+    for line in lines:
+        match = DF_RE.fullmatch(line)
+        if match is None:
+            continue
+        device, fs_type, size, used, available, _, mount_point = match.groups()
+        if any(
+            mount_point == path or mount_point.startswith(path + "/")
+            for path in IGNORED_MOUNT_POINTS
+        ):
+            continue
+        size = parse_number(size)
+        used = parse_number(used)
+        available = parse_number(available) or 0
+        if not size or used is None:
+            continue
+        usable = used + available
+        name = mount_point.rsplit("/", 1)[-1]
+        if mount_point == "/":
+            name = "System"
+        elif name.startswith("dev-disk-by-"):
+            # The mount points of openmediavault are too long to be useful.
+            name = device.rsplit("/", 1)[-1]
+        name = labels.get(device) or name
+        result.append(
+            {
+                "name": clean(name) or "?",
+                "device": clean(device),
+                "type": clean(fs_type, 32),
+                "mountpoint": clean(mount_point, 256),
+                "size": int(size),
+                "used": int(used),
+                "available": int(available),
+                "percentage": round(100 * used / usable, 1) if usable else 100,
+            }
+        )
+        if len(result) >= MAX_FILESYSTEMS:
+            break
+    return result
+
+
+def parse_arrays(mdstat, pools):
+    """Get the software RAIDs of '/proc/mdstat' and the ZFS pools."""
+    result = []
+    for line in mdstat:
+        match = ARRAY_RE.match(line)
+        if match is not None:
+            level = re.search(r"\b(raid\d+|linear|multipath)\b", match.group(3))
+            result.append(
+                {
+                    "name": clean(match.group(1)),
+                    "level": level.group(1) if level else "",
+                    "degraded": match.group(2) == "inactive",
+                    "recovering": False,
+                }
+            )
+        elif result:
+            match = ARRAY_DISKS_RE.search(line)
+            if match is not None and int(match.group(2)) < int(match.group(1)):
+                result[-1]["degraded"] = True
+            if re.search(r"\b(recovery|reshape)\s*=", line):
+                result[-1]["recovering"] = True
+    for line in pools:
+        match = POOL_RE.fullmatch(line)
+        if match is not None:
+            result.append(
+                {
+                    "name": clean(match.group(1)),
+                    "level": "zfs",
+                    "degraded": match.group(2) != "ONLINE",
+                    "recovering": False,
+                }
+            )
+    return result[:MAX_ARRAYS]
+
+
+def parse_temperature(lines):
+    """Get the highest CPU temperature in degrees Celsius."""
+    values = []
+    for line in lines:
+        name, _, value = line.rpartition(" ")
+        value = parse_number(value)
+        if name in CPU_SENSORS and value is not None and 0 < value < 150000:
+            values.append(value / 1000)
+    return round(max(values)) if values else None
+
+
+def parse_reply(output):
+    """Convert the output of the probe to a dictionary."""
+    lines = [line[:MAX_LINE].rstrip("\r") for line in output.split("\n")]
+    # Skip everything that is printed by e.g. shell startup files.
+    if PROBE_HEADER not in lines:
+        raise ProbeError("error", "badreply")
+    lines = lines[lines.index(PROBE_HEADER) + 1:]
+    if "E" not in lines:
+        raise ProbeError("error", "badreply")
+    lines = lines[: lines.index("E")]
+    records = {}
+    for line in lines:
+        tag, _, value = line.partition(" ")
+        records.setdefault(tag, []).append(value)
+
+    def words(tag):
+        return records.get(tag, [""])[0].split()
+
+    uptime = parse_number((words("U") or [""])[0])
+    if uptime is None:
+        raise ProbeError("error", "badreply")
+    load = [parse_number(v) for v in words("A")[:3]]
+    memory = {}
+    parts = words("M")
+    for name, value in zip(parts, parts[1:]):
+        if name in ("MemTotal:", "MemAvailable:"):
+            memory[name] = parse_number(value)
+    mem_total = memory.get("MemTotal:")
+    mem_available = memory.get("MemAvailable:")
+    mem_used = None
+    if mem_total and mem_available is not None:
+        mem_used = round(100 * max(mem_total - mem_available, 0) / mem_total, 1)
+    cores = parse_number((words("N") or [""])[0])
+    updates = parse_number((words("P") or [""])[0])
+    labels = {}
+    for line in records.get("L", []):
+        device, _, label = line.partition(" ")
+        if label.strip():
+            labels[device] = unescape_label(label.strip())
+    return {
+        "hostname": clean((words("H") or [""])[0], 64),
+        "version": clean((words("V") or [""])[0], 32),
+        "restricted": words("R") == ["forced"],
+        "uptime": int(uptime),
+        "cpu": parse_cpu(records.get("C", [])),
+        "cores": int(cores) if cores else None,
+        "load": load if len(load) == 3 and None not in load else None,
+        "memory": mem_used,
+        "temperature": parse_temperature(records.get("T", [])),
+        "updates": int(updates) if updates is not None else None,
+        "rebootrequired": words("B") == ["required"],
+        "arrays": parse_arrays(records.get("S", []), records.get("Z", [])),
+        "filesystems": parse_filesystems(records.get("D", []), labels),
+    }
+
+
+def assert_valid_host(host):
+    """The data model already ensures this. It is checked again because
+    the values are used to build commands and file names."""
+    if (
+        not UUID_RE.fullmatch(host["uuid"])
+        or not UUID_RE.fullmatch(host["sshcertificateref"])
+        or not ADDRESS_RE.fullmatch(host["address"])
+        or not USERNAME_RE.fullmatch(host["username"])
+        or not 1 <= int(host["sshport"]) <= 65535
+    ):
+        raise ProbeError("error", "config")
+    if host["hostkey"]:
+        parts = host["hostkey"].split()
+        if (
+            len(parts) != 2
+            or parts[0] not in HOST_KEY_ALGORITHMS
+            or not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", parts[1])
+        ):
+            raise ProbeError("error", "config")
+
+
+def get_key_file(uuid):
+    directory, prefix = "/etc/ssh", "openmediavault-"
+    try:
+        import openmediavault  # pylint: disable=import-outside-toplevel
+
+        directory = openmediavault.getenv("OMV_SSH_KEYS_DIR", directory)
+        prefix = openmediavault.getenv("OMV_SSH_KEY_PREFIX", prefix)
+    except ImportError:
+        pass
+    return os.path.join(directory, prefix + uuid)
+
+
+def probe_host(host, timeout):
+    key_file = get_key_file(host["sshcertificateref"])
+    if not os.path.isfile(key_file):
+        raise ProbeError("error", "nokey")
+    with open(PROBE_FILE, "r", encoding="utf-8") as file:
+        probe = file.read().strip()
+    fd, known_hosts_file = tempfile.mkstemp(prefix=".known_hosts-", dir=RUN_DIR)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as file:
+            file.write(f"{host['uuid'].lower()} {host['hostkey']}\n")
+        exit_code, stdout, stderr = run_limited(
+            build_ssh_command(host, key_file, known_hosts_file, timeout, probe),
+            timeout + PROBE_TIMEOUT,
+        )
+    finally:
+        os.unlink(known_hosts_file)
+    if exit_code != 0:
+        raise classify_error(exit_code, stderr)
+    return parse_reply(stdout)
+
+
+def get_state_file(uuid):
+    if not UUID_RE.fullmatch(uuid):
+        raise ValueError("Invalid UUID.")
+    return os.path.join(RUN_DIR, uuid.lower() + ".json")
+
+
+def read_state(uuid):
+    try:
+        with open(get_state_file(uuid), "r", encoding="utf-8") as file:
+            state = json.load(file)
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(uuid, state):
+    """Replace the file atomically, readers never see a partial file."""
+    fd, path = tempfile.mkstemp(prefix=".state-", dir=RUN_DIR)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(state, file)
+        os.replace(path, get_state_file(uuid))
+    except BaseException:
+        os.unlink(path)
+        raise
+
+
+def poll_host(host, timeout):
+    previous = read_state(host["uuid"])
+    state = {
+        "state": "online",
+        "reason": "",
+        "pending": None,
+        # Keep the last known values if the server is not reachable.
+        "lastseen": previous.get("lastseen"),
+        "data": previous.get("data"),
+    }
+    try:
+        assert_valid_host(host)
+        if not host["hostkey"]:
+            state["pending"] = scan_host_key(host, timeout)
+            if state["pending"] is None:
+                raise ProbeError("offline", "noanswer")
+            raise ProbeError("hostkey", "unknown")
+        state["data"] = probe_host(host, timeout)
+        state["lastseen"] = int(time.time())
+    except ProbeError as e:
+        state["state"], state["reason"] = e.state, e.reason
+        if (e.state, e.reason) == ("hostkey", "changed"):
+            state["pending"] = scan_host_key(host, timeout)
+    except Exception as e:  # pylint: disable=broad-except
+        # Only log the type, the message might contain details.
+        print(f"{host['uuid']}: {type(e).__name__}", file=sys.stderr)
+        state["state"], state["reason"] = "error", "internal"
+    state["time"] = int(time.time())
+    write_state(host["uuid"], state)
+    return state
+
+
+def remove_obsolete_states(uuids):
+    known = {uuid.lower() + ".json" for uuid in uuids}
+    for name in os.listdir(RUN_DIR):
+        if name.endswith(".json") and name.lower() not in known:
+            os.unlink(os.path.join(RUN_DIR, name))
+
+
+def load_config():
+    import openmediavault.config  # pylint: disable=import-outside-toplevel
+
+    db = openmediavault.config.Database()
+    settings = db.get("conf.service.remotestatus").get_dict()
+    hosts = [o.get_dict() for o in db.get("conf.service.remotestatus.host")]
+    return settings, hosts
+
+
+def poll(uuid=None):
+    settings, hosts = load_config()
+    os.makedirs(RUN_DIR, mode=0o700, exist_ok=True)
+    remove_obsolete_states([host["uuid"] for host in hosts])
+    if uuid is not None:
+        hosts = [h for h in hosts if h["uuid"].lower() == uuid.lower()]
+    hosts = [host for host in hosts if host["enable"]]
+    if not hosts:
+        return
+    timeout = min(max(int(settings["timeout"]), 1), 60)
+    with concurrent.futures.ThreadPoolExecutor(MAX_WORKERS) as executor:
+        futures = {
+            executor.submit(poll_host, host, timeout): host for host in hosts
+        }
+        for future in concurrent.futures.as_completed(futures):
+            result = future.result()
+            print(
+                futures[future]["uuid"],
+                result["state"],
+                result["reason"],
+                flush=True,
+            )
+
+
+def get_conditions(state, settings, previous):
+    """Get everything that is wrong with a server at the moment.
+    :returns: A dictionary with the messages. The value is None if it is
+      unknown whether a previous problem still exists.
+    """
+    if state["state"] != "online":
+        # The details of a server that can not be queried are unknown.
+        result = {key: None for key in previous if key != "connection"}
+        # This is the normal state of a server that has just been added.
+        if (state["state"], state.get("reason")) != ("hostkey", "unknown"):
+            result["connection"] = {
+                "offline": "The server is offline.",
+                "hostkey": "The SSH host key of the server has changed.",
+            }.get(state["state"], "The server can not be queried.")
+        return result
+    result = {}
+    data = state.get("data") or {}
+    for array in data.get("arrays", []):
+        if array["degraded"]:
+            key = f"array:{array['level']}:{array['name']}"
+            result[key] = f"The RAID {array['name']} is degraded."
+    threshold = int(settings["usagewarnthreshold"])
+    for fs in data.get("filesystems", []):
+        key = f"filesystem:{fs['mountpoint']}"
+        limit = threshold
+        if previous.get(key, {}).get("notified"):
+            limit = max(threshold - USAGE_HYSTERESIS, 1)
+        if threshold > 0 and fs["percentage"] >= limit:
+            result[key] = (
+                f"The file system {fs['name']} ({fs['mountpoint']}) is "
+                f"{fs['percentage']:.0f} % full."
+            )
+    return result
+
+
+def update_alerts(name, state, settings, previous, now):
+    """Compare the state of a server with the known alerts.
+    :returns: The new alerts and the messages to be sent.
+    """
+    delay = int(settings["notifydelay"]) * 60
+    conditions = get_conditions(state, settings, previous)
+    alerts = {}
+    messages = []
+    for key, text in conditions.items():
+        alert = dict(previous.get(key) or {"since": now, "notified": False})
+        if text is not None:
+            alert["text"] = text
+            # A short interruption of the connection is not worth a message.
+            wait = delay if key == "connection" else 0
+            if not alert["notified"] and now - alert["since"] >= wait:
+                alert["notified"] = True
+                messages.append(f"{name}: {text}")
+        alerts[key] = alert
+    for key, alert in previous.items():
+        if key not in conditions and alert.get("notified"):
+            messages.append(f"{name}: Resolved: {alert['text']}")
+    return alerts, messages
+
+
+def send_mail(messages):
+    hostname = clean(socket.gethostname(), 64)
+    subject = messages[0]
+    if len(messages) > 1:
+        subject = f"Remote Status: {len(messages)} messages"
+    body = "".join(f"- {message}\n" for message in messages)
+    body += f"\nSent by the Remote Status plugin on {hostname}.\n"
+    subprocess.run(
+        ["mail", "-E", "-s", subject, "root"],
+        input=body.encode("utf-8"),
+        env={**ENVIRONMENT, "LC_ALL": "C.UTF-8", "HOME": "/root"},
+        timeout=60,
+        check=True,
+    )
+
+
+def is_notification_enabled():
+    import openmediavault.config  # pylint: disable=import-outside-toplevel
+
+    db = openmediavault.config.Database()
+    return any(
+        o.get("id") == "remotestatus" and o.get("enable")
+        for o in db.get("conf.system.notification.notification")
+    )
+
+
+def read_alerts():
+    try:
+        with open(ALERTS_FILE, "r", encoding="utf-8") as file:
+            alerts = json.load(file)
+        for host_alerts in alerts.values():
+            for alert in host_alerts.values():
+                int(alert["since"]), bool(alert["notified"]), str(alert["text"])
+        return alerts
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def write_alerts(alerts):
+    directory = os.path.dirname(ALERTS_FILE)
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    fd, path = tempfile.mkstemp(prefix=".alerts-", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(alerts, file)
+        os.replace(path, ALERTS_FILE)
+    except BaseException:
+        os.unlink(path)
+        raise
+
+
+def notify():
+    """Send a message if there is a new problem or if it is solved. Only
+    the cached states are used, no server is contacted."""
+    if not is_notification_enabled():
+        if os.path.exists(ALERTS_FILE):
+            os.unlink(ALERTS_FILE)
+        return
+    settings, hosts = load_config()
+    now = int(time.time())
+    previous = read_alerts()
+    alerts = {}
+    messages = []
+    for host in hosts:
+        if not host["enable"]:
+            continue
+        uuid = host["uuid"].lower()
+        state = read_state(uuid)
+        if not isinstance(state.get("state"), str):
+            continue
+        alerts[uuid], host_messages = update_alerts(
+            clean(host["name"], 64), state, settings, previous.get(uuid, {}), now
+        )
+        messages += host_messages
+    if messages:
+        # If this fails, then the alerts are not saved and it is tried again
+        # the next time.
+        send_mail(messages)
+        print(f"{len(messages)} message(s) sent")
+    write_alerts(alerts)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Collect the status of the configured remote servers."
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    command = commands.add_parser("poll", help="Query the servers.")
+    command.add_argument("--uuid", help="Only query the specified server.")
+    commands.add_parser("notify", help="Send notifications about problems.")
+    args = parser.parse_args(argv)
+    if args.command == "notify":
+        os.umask(0o077)
+        notify()
+        return 0
+    if args.uuid is not None and not UUID_RE.fullmatch(args.uuid):
+        parser.error("Invalid UUID.")
+    os.umask(0o077)
+    poll(args.uuid)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,41 @@
+#!/bin/sh
+
+set -e
+
+. /etc/default/openmediavault
+. /usr/share/openmediavault/scripts/helper-functions
+
+case "$1" in
+	configure)
+		# Activate trigger to rebuild the workbench configuration files.
+		dpkg-trigger update-workbench
+
+		echo "Updating configuration database ..."
+		omv-confdbadm create "conf.service.remotestatus"
+		if [ -n "$2" ]; then
+			omv-confdbadm migrate "conf.service.remotestatus" "${2}"
+		fi
+
+		if ! omv-confdbadm exists --filter "{\"operator\":\"stringEquals\",\"arg0\":\"id\",\"arg1\":\"remotestatus\"}" \
+			"conf.system.notification.notification"; then
+			omv-confdbadm read --defaults "conf.system.notification.notification" | \
+				jq ".id = \"remotestatus\"" | \
+				omv-confdbadm update "conf.system.notification.notification" -
+		fi
+
+		# Install and start the timer unit.
+		omv-salt deploy run remotestatus || :
+	;;
+
+	abort-upgrade|abort-remove|abort-deconfigure)
+	;;
+
+	*)
+		echo "postinst called with unknown argument '$1'" >&2
+		exit 1
+	;;
+esac
+
+#DEBHELPER#
+
+exit 0

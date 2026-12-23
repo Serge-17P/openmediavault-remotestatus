@@ -1,0 +1,32 @@
+# Run this as root on the REMOTE server. It creates an unprivileged system
+# user whose SSH key can do nothing but print the server status.
+(
+user='@USERNAME@'
+home="/var/lib/$user"
+keys="$home/.ssh/authorized_keys"
+if id "$user" >/dev/null 2>&1; then
+  if ! grep -qs 'OMV-REMOTESTATUS' "$keys"; then
+    echo "The user '$user' already exists and was not created by this script." >&2
+    echo "Nothing has been changed. Please choose another user name." >&2
+    exit 1
+  fi
+else
+  useradd --system --user-group --create-home --home-dir "$home" --shell /bin/sh "$user" || exit 1
+fi
+# Allow the login via SSH, see 'AllowGroups' in /etc/ssh/sshd_config.
+for group in _ssh ssh; do
+  if getent group "$group" >/dev/null; then
+    usermod --append --groups "$group" "$user"
+    break
+  fi
+done
+# The files are owned by root, the user can not change them.
+chown root:"$user" "$home" && chmod 0750 "$home"
+install -d -o root -g "$user" -m 0750 "$home/.ssh"
+cat > "$keys" <<'EOF'
+@AUTHORIZED_KEY@
+EOF
+chown root:"$user" "$keys" && chmod 0640 "$keys"
+echo "Done. Compare the fingerprint in the web interface with this list:"
+for key in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$key"; done
+)

@@ -1,0 +1,69 @@
+version: "1.0"
+type: component
+data:
+  name: omv-services-remotestatus-server-form-page
+  type: formPage
+  config:
+    request:
+      service: RemoteStatus
+      get:
+        method: getHost
+        params:
+          uuid: "{{ _routeParams.uuid }}"
+      post:
+        method: setHost
+    fields:
+      - type: confObjUuid
+      - type: checkbox
+        name: enable
+        label: _("Enabled")
+        value: true
+      - type: textInput
+        name: name
+        label: _("Name")
+        value: ""
+        autofocus: true
+        validators:
+          required: true
+          maxLength: 64
+      - type: textInput
+        name: address
+        label: _("Address")
+        value: ""
+        hint: _("The host name or IP address. Any address that is reachable from this server can be used, e.g. in a Tailscale, WireGuard or local network.")
+        validators:
+          required: true
+          maxLength: 253
+      - type: numberInput
+        name: sshport
+        label: _("SSH port")
+        value: 22
+        validators:
+          required: true
+          min: 1
+          max: 65535
+          patternType: port
+      - type: textInput
+        name: username
+        label: _("User name")
+        value: "omvstatus"
+        hint: _("A dedicated unprivileged user on the remote server. It is created by the setup script.")
+        validators:
+          required: true
+          maxLength: 32
+      - type: sshCertSelect
+        name: sshcertificateref
+        label: _("SSH certificate")
+        value: ""
+        hint: _("Please use a dedicated SSH certificate for this purpose.")
+        validators:
+          required: true
+    buttons:
+      - template: submit
+        execute:
+          type: url
+          url: "/services/remotestatus/servers"
+      - template: cancel
+        execute:
+          type: url
+          url: "/services/remotestatus/servers"

@@ -1,0 +1,137 @@
+version: "1.0"
+type: component
+data:
+  name: omv-services-remotestatus-status-datatable-page
+  type: datatablePage
+  config:
+    # Only the cached values are read, no connection is opened.
+    autoReload: 15000
+    hasSearchField: true
+    selectionType: single
+    rowId: uuid
+    stateId: 6e0c3f0a-52f1-4c5e-8b0f-5d8a6c2f9e14
+    sorters:
+      - dir: asc
+        prop: name
+    store:
+      proxy:
+        service: RemoteStatus
+        get:
+          method: getStatus
+          params:
+            start: 0
+            limit: -1
+    columns:
+      - name: _("Name")
+        prop: name
+        flexGrow: 2
+        sortable: true
+        cellTemplateName: text
+      - name: _("State")
+        prop: health
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: chip
+        cellTemplateConfig:
+          map:
+            online:
+              value: _("Online")
+              class: omv-background-color-pair-success
+            warning:
+              value: _("Warning")
+              class: omv-background-color-pair-warning
+            offline:
+              value: _("Offline")
+              class: omv-background-color-pair-error
+            error:
+              value: _("Error")
+              class: omv-background-color-pair-error
+            hostkey:
+              value: _("Host key")
+              class: omv-background-color-pair-warning
+            disabled:
+              value: _("Disabled")
+              class: omv-background-color-pair-gray
+            unknown:
+              value: _("Unknown")
+              class: omv-background-color-pair-gray
+      - name: _("CPU usage")
+        prop: cpu
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: template
+        cellTemplateConfig: '{% if cpu !== null %}{{ cpu | tofixed(1) }} %{% else %}-{% endif %}'
+      - name: _("Temperature")
+        prop: temperature
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: template
+        cellTemplateConfig: '{% if temperature !== null %}{{ temperature }}&nbsp;°C{% else %}-{% endif %}'
+      - name: _("Uptime")
+        prop: uptime
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: template
+        cellTemplateConfig: '{% if uptime !== null %}{{ uptime // 86400 }} d {{ (uptime % 86400) // 3600 }} h {{ (uptime % 3600) // 60 }} min{% else %}-{% endif %}'
+      - name: _("Memory")
+        prop: memory
+        flexGrow: 1
+        sortable: true
+        hidden: true
+        cellTemplateName: template
+        cellTemplateConfig: '{% if memory !== null %}{{ memory | tofixed(1) }} %{% else %}-{% endif %}'
+      - name: _("Available storage")
+        prop: filesystems
+        flexGrow: 3
+        sortable: false
+        cellTemplateName: template
+        cellTemplateConfig: '{% for fs in filesystems %}{{ fs.name }}: {{ fs.available | tobytes | binaryunit }} / {{ fs.size | tobytes | binaryunit }}<br>{% else %}-{% endfor %}'
+      - name: _("Health")
+        prop: arrays
+        flexGrow: 2
+        sortable: false
+        cellTemplateName: template
+        # _("degraded")
+        # _("recovering")
+        # _("Updates")
+        # _("Reboot required")
+        cellTemplateConfig: '{% if state == "online" %}{% for array in arrays %}{{ "ZFS" if array.level == "zfs" else "RAID" }} {{ array.name }}: {% if array.degraded %}{{ "degraded" | translate }}{% else %}OK{% endif %}{% if array.recovering %} ({{ "recovering" | translate }}){% endif %}<br>{% endfor %}{% if updates !== null %}{{ "Updates" | translate }}: {{ updates }}<br>{% endif %}{% if rebootrequired %}{{ "Reboot required" | translate }}{% endif %}{% else %}-{% endif %}'
+      - name: _("Last seen")
+        prop: lastseen
+        flexGrow: 1
+        sortable: true
+        hidden: true
+        cellTemplateName: template
+        cellTemplateConfig: '{% if lastseen %}{{ lastseen | localedate("datetime") }}{% else %}-{% endif %}'
+      - name: _("Restricted key")
+        prop: restricted
+        flexGrow: 1
+        sortable: true
+        hidden: true
+        cellTemplateName: checkIcon
+      - name: _("Version")
+        prop: version
+        flexGrow: 1
+        sortable: true
+        hidden: true
+        cellTemplateName: text
+      - name: _("Message")
+        prop: message
+        flexGrow: 3
+        sortable: false
+        cellTemplateName: template
+        # _("The SSH key is not restricted. Run the setup script on the server.")
+        cellTemplateConfig: '{% if message %}{{ message | translate }}{% elif restricted === false %}{{ "The SSH key is not restricted. Run the setup script on the server." | translate }}{% endif %}'
+    actions:
+      - type: iconButton
+        icon: mdi:refresh
+        tooltip: _("Query the servers now")
+        execute:
+          type: request
+          request:
+            service: RemoteStatus
+            method: refresh
+            params:
+              uuid: '{{ uuid | default("") }}'
+            task: true
+            progressMessage: _("Please wait, the servers are being queried ...")

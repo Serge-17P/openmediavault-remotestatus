@@ -1,0 +1,7 @@
+version: "1.0"
+type: route
+data:
+  url: "/services/remotestatus/servers/setup/:uuid"
+  title: _("Setup")
+  editing: true
+  component: omv-services-remotestatus-setup-text-page

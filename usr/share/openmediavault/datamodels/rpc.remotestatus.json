@@ -1,0 +1,117 @@
+[{
+	"type": "rpc",
+	"id": "rpc.remotestatus.setsettings",
+	"params": {
+		"type": "object",
+		"properties": {
+			"enable": {
+				"type": "boolean",
+				"required": true
+			},
+			"interval": {
+				"type": "integer",
+				"minimum": 1,
+				"maximum": 1440,
+				"required": true
+			},
+			"timeout": {
+				"type": "integer",
+				"minimum": 1,
+				"maximum": 60,
+				"required": true
+			},
+			"usagewarnthreshold": {
+				"type": "integer",
+				"minimum": 0,
+				"maximum": 100,
+				"required": true
+			},
+			"notifydelay": {
+				"type": "integer",
+				"minimum": 0,
+				"maximum": 1440,
+				"required": true
+			}
+		}
+	}
+},{
+	"type": "rpc",
+	"id": "rpc.remotestatus.sethost",
+	"params": {
+		"type": "object",
+		"properties": {
+			"uuid": {
+				"type": "string",
+				"format": "uuidv4",
+				"required": true
+			},
+			"enable": {
+				"type": "boolean",
+				"required": true
+			},
+			"name": {
+				"type": "string",
+				"pattern": "^[^<>&\"'`{}\\\\\\x00-\\x1f\\x7f]{1,64}$",
+				"required": true
+			},
+			"address": {
+				"type": "string",
+				"maxLength": 253,
+				"pattern": "^([A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?([.][A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*)$",
+				"required": true
+			},
+			"sshport": {
+				"type": "integer",
+				"minimum": 1,
+				"maximum": 65535,
+				"required": true
+			},
+			"username": {
+				"type": "string",
+				"pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,31}$",
+				"required": true
+			},
+			"sshcertificateref": {
+				"type": "string",
+				"format": "uuidv4",
+				"required": true
+			}
+		}
+	}
+},{
+	"type": "rpc",
+	"id": "rpc.remotestatus.trusthostkey",
+	"params": {
+		"type": "object",
+		"properties": {
+			"uuid": {
+				"type": "string",
+				"format": "uuidv4",
+				"required": true
+			},
+			"fingerprint": {
+				"type": "string",
+				"pattern": "^SHA256:[A-Za-z0-9+\\/]{43}$",
+				"required": true
+			}
+		}
+	}
+},{
+	"type": "rpc",
+	"id": "rpc.remotestatus.refresh",
+	"params": {
+		"type": "object",
+		"properties": {
+			"uuid": {
+				"type": "string",
+				"oneOf": [{
+					"type": "string",
+					"format": "uuidv4"
+				},{
+					"type": "string",
+					"maxLength": 0
+				}]
+			}
+		}
+	}
+}]

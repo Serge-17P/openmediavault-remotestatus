@@ -1,0 +1,44 @@
+#!/bin/sh
+
+set -e
+
+remove_action() {
+	rm -f /etc/systemd/system/openmediavault-remotestatus.timer
+	rm -rf /run/openmediavault-remotestatus
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload || :
+	fi
+	# Rebuild the workbench configuration files.
+	dpkg-trigger update-workbench || :
+}
+
+case "$1" in
+	purge)
+		remove_action
+		rm -rf /var/lib/openmediavault-remotestatus
+		# Remove the configuration. 'omv-confdbadm' can not be used here
+		# because the data models have already been removed.
+		if [ -r /usr/share/openmediavault/scripts/helper-functions ]; then
+			. /etc/default/openmediavault
+			. /usr/share/openmediavault/scripts/helper-functions
+			omv_config_delete "/config/services/remotestatus"
+			omv_config_delete "/config/system/notification/notifications/notification[id='remotestatus']"
+		fi
+	;;
+
+	remove)
+		remove_action
+	;;
+
+	upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
+	;;
+
+	*)
+		echo "postrm called with unknown argument '$1'" >&2
+		exit 1
+	;;
+esac
+
+#DEBHELPER#
+
+exit 0

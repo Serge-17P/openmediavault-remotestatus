@@ -1,0 +1,6 @@
+version: "1.0"
+type: route
+data:
+  url: "/services/remotestatus"
+  title: _("Remote Status")
+  component: omv-services-remotestatus-navigation-page

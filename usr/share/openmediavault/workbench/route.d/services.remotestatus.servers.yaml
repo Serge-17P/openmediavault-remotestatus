@@ -1,0 +1,6 @@
+version: "1.0"
+type: route
+data:
+  url: "/services/remotestatus/servers"
+  title: _("Servers")
+  component: omv-services-remotestatus-servers-datatable-page

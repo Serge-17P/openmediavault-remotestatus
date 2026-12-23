@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+# The timer is managed by Salt depending on the configuration.
+override_dh_installsystemd:
+
+execute_after_dh_fixperms:
+	chmod 0755 debian/openmediavault-remotestatus/usr/sbin/omv-remotestatus
+	chmod 0755 debian/openmediavault-remotestatus/usr/share/openmediavault/confdb/create.d/*.sh

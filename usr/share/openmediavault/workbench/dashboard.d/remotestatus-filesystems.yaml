@@ -1,0 +1,51 @@
+version: "1.0"
+type: dashboard-widget
+data:
+  id: b1d5a3de-58c7-4c0b-8f1e-7a2c94e6d021
+  type: datatable
+  reloadPeriod: 15000
+  permissions:
+    role:
+      - admin
+  title: _("Remote Storage")
+  description: _("Displays the file systems of the remote servers in a table.")
+  datatable:
+    columns:
+      - name: _("Server")
+        prop: server
+        flexGrow: 10
+        sortable: false
+        cellTemplateName: text
+      - name: _("Name")
+        prop: name
+        flexGrow: 10
+        sortable: false
+        cellTemplateName: text
+        cellTemplateConfig:
+          tooltip: '{{ device }} ({{ mountpoint }})'
+      - name: _("Available")
+        prop: available
+        flexGrow: 11
+        sortable: false
+        cellTemplateName: template
+        cellTemplateConfig: '{% if state == "online" %}{% if available >= 1099511627776 %}{{ (available / 1099511627776) | tofixed(1) }}&nbsp;TiB{% elif available >= 1073741824 %}{{ (available / 1073741824) | tofixed(0) }}&nbsp;GiB{% else %}{{ (available / 1048576) | tofixed(0) }}&nbsp;MiB{% endif %}{% else %}{{ "Offline" | translate }}{% endif %}'
+      - name: _("Used")
+        prop: percentage
+        flexGrow: 9
+        sortable: false
+        cellTemplateName: progressBar
+        cellTemplateConfig:
+          text: '{{ percentage | tofixed(0) }} %'
+          warningThreshold: '{{ usagewarnthreshold }}'
+          decimalPlaces: 0
+    store:
+      proxy:
+        service: RemoteStatus
+        get:
+          method: getFilesystems
+          params:
+            start: 0
+            limit: -1
+    sorters:
+      - prop: server
+        dir: asc

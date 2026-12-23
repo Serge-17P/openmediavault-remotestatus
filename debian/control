@@ -1,0 +1,23 @@
+Source: openmediavault-remotestatus
+Section: net
+XB-Plugin-Section: monitoring
+Priority: optional
+Maintainer: Serge-17P <221171212+Serge-17P@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/Serge-17P/openmediavault-remotestatus
+
+Package: openmediavault-remotestatus
+Architecture: all
+Depends: openmediavault (>= 8.9.0),
+         bsd-mailx | mailx, jq, openssh-client,
+         python3
+Description: openmediavault plugin to show the status of remote servers
+ Shows the state, CPU usage, uptime and the available disk space of other
+ openmediavault servers in the web interface, e.g. of an off-site backup
+ server.
+ .
+ The data is collected read-only via SSH. The servers only need to be
+ reachable, e.g. via Tailscale, WireGuard or the local network. There is
+ nothing to install on the remote servers.

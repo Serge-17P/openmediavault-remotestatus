@@ -1,0 +1,11 @@
+version: "1.0"
+type: navigation-item
+data:
+  path: "services.remotestatus.servers"
+  position: 30
+  text: _("Servers")
+  icon: "mdi:server"
+  url: "/services/remotestatus/servers"
+  permissions:
+    role:
+      - admin

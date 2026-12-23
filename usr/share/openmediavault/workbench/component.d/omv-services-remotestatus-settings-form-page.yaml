@@ -1,0 +1,64 @@
+version: "1.0"
+type: component
+data:
+  name: omv-services-remotestatus-settings-form-page
+  type: formPage
+  config:
+    request:
+      service: RemoteStatus
+      get:
+        method: getSettings
+      post:
+        method: setSettings
+    fields:
+      - type: checkbox
+        name: enable
+        label: _("Enabled")
+        value: true
+        hint: _("Query the servers periodically.")
+      - type: numberInput
+        name: interval
+        label: _("Interval")
+        value: 5
+        hint: _("The time between two queries in minutes.")
+        validators:
+          required: true
+          min: 1
+          max: 1440
+          patternType: integer
+      - type: numberInput
+        name: timeout
+        label: _("Connection timeout")
+        value: 10
+        hint: _("The time in seconds after which a server is considered to be offline.")
+        validators:
+          required: true
+          min: 1
+          max: 60
+          patternType: integer
+      - type: numberInput
+        name: usagewarnthreshold
+        label: _("Usage warning threshold")
+        value: 85
+        hint: _("Highlight file systems whose usage exceeds this value in percent. Set to 0 to disable it.")
+        validators:
+          required: true
+          min: 0
+          max: 100
+          patternType: integer
+      - type: numberInput
+        name: notifydelay
+        label: _("Notification delay")
+        value: 15
+        hint: _("The time in minutes a server must be offline before a notification is sent. Notifications can be enabled or disabled in the system notification settings.")
+        validators:
+          required: true
+          min: 0
+          max: 1440
+          patternType: integer
+    buttons:
+      - template: submit
+      - template: cancel
+        execute:
+          type: url
+          url: "/services/remotestatus"

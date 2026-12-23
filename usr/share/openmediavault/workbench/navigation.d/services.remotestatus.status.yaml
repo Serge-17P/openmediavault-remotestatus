@@ -1,0 +1,11 @@
+version: "1.0"
+type: navigation-item
+data:
+  path: "services.remotestatus.status"
+  position: 10
+  text: _("Status")
+  icon: "mdi:heart-pulse"
+  url: "/services/remotestatus/status"
+  permissions:
+    role:
+      - admin

@@ -1,0 +1,48 @@
+{
+	"type": "config",
+	"id": "conf.service.remotestatus.host",
+	"title": "Remote server",
+	"queryinfo": {
+		"xpath": "//services/remotestatus/hosts/host",
+		"iterable": true,
+		"idproperty": "uuid"
+	},
+	"properties": {
+		"uuid": {
+			"type": "string",
+			"format": "uuidv4"
+		},
+		"enable": {
+			"type": "boolean",
+			"default": true
+		},
+		"name": {
+			"type": "string",
+			"pattern": "^[^<>&\"'`{}\\\\\\x00-\\x1f\\x7f]{1,64}$"
+		},
+		"address": {
+			"type": "string",
+			"maxLength": 253,
+			"pattern": "^([A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?([.][A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*)$"
+		},
+		"sshport": {
+			"type": "integer",
+			"minimum": 1,
+			"maximum": 65535,
+			"default": 22
+		},
+		"username": {
+			"type": "string",
+			"pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,31}$"
+		},
+		"sshcertificateref": {
+			"type": "string",
+			"format": "uuidv4"
+		},
+		"hostkey": {
+			"type": "string",
+			"pattern": "^([a-z0-9-]+ [A-Za-z0-9+\\/]+={0,2})?$",
+			"default": ""
+		}
+	}
+}

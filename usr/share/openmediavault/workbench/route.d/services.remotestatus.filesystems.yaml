@@ -1,0 +1,6 @@
+version: "1.0"
+type: route
+data:
+  url: "/services/remotestatus/filesystems"
+  title: _("File Systems")
+  component: omv-services-remotestatus-filesystems-datatable-page

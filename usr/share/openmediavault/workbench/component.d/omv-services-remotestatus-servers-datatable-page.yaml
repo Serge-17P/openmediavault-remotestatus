@@ -1,0 +1,118 @@
+version: "1.0"
+type: component
+data:
+  name: omv-services-remotestatus-servers-datatable-page
+  type: datatablePage
+  config:
+    autoReload: 15000
+    hasSearchField: true
+    selectionType: single
+    rowId: uuid
+    rowEnumFmt: "{{ name }}"
+    stateId: a2b7f8c4-7c1e-4a6d-9f35-80e4b1d6c973
+    sorters:
+      - dir: asc
+        prop: name
+    store:
+      proxy:
+        service: RemoteStatus
+        get:
+          method: getHostList
+          params:
+            start: 0
+            limit: -1
+    columns:
+      - name: _("Enabled")
+        prop: enable
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: checkIcon
+      - name: _("Name")
+        prop: name
+        flexGrow: 2
+        sortable: true
+        cellTemplateName: text
+      - name: _("Address")
+        prop: address
+        flexGrow: 2
+        sortable: true
+        cellTemplateName: text
+      - name: _("SSH port")
+        prop: sshport
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: text
+      - name: _("User name")
+        prop: username
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: text
+      - name: _("Host key")
+        prop: fingerprint
+        flexGrow: 3
+        sortable: false
+        cellTemplateName: template
+        # _("Not trusted")
+        cellTemplateConfig: '{% if newfingerprint %}{{ "Not trusted" | translate }}: {{ newfingerprint }}{% elif fingerprint %}{{ fingerprint }}{% else %}-{% endif %}'
+    actions:
+      - template: create
+        execute:
+          type: url
+          url: "/services/remotestatus/servers/create"
+      - template: edit
+        execute:
+          type: url
+          url: "/services/remotestatus/servers/edit/{{ _selected[0].uuid }}"
+      - type: iconButton
+        icon: mdi:console
+        tooltip: _("Show the setup script for the remote server")
+        enabledConstraints:
+          minSelected: 1
+          maxSelected: 1
+        execute:
+          type: url
+          url: "/services/remotestatus/servers/setup/{{ _selected[0].uuid }}"
+      - type: iconButton
+        icon: mdi:shield-check
+        tooltip: _("Trust the host key")
+        enabledConstraints:
+          minSelected: 1
+          maxSelected: 1
+          constraint:
+            - operator: notEmpty
+              arg0:
+                prop: newfingerprint
+        confirmationDialogConfig:
+          template: confirmation-danger
+          # _("Do you really want to trust this host key? Only continue if the setup script displays the same fingerprint on the remote server.")
+          message: '{{ "Do you really want to trust this host key? Only continue if the setup script displays the same fingerprint on the remote server." | translate }}<br><br>{{ _selected[0].newfingerprint }}'
+        execute:
+          type: request
+          request:
+            service: RemoteStatus
+            method: trustHostKey
+            params:
+              uuid: "{{ _selected[0].uuid }}"
+              fingerprint: "{{ _selected[0].newfingerprint }}"
+            task: true
+            progressMessage: _("Please wait, the servers are being queried ...")
+      - type: iconButton
+        icon: mdi:refresh
+        tooltip: _("Query the servers now")
+        execute:
+          type: request
+          request:
+            service: RemoteStatus
+            method: refresh
+            params:
+              uuid: '{{ uuid | default("") }}'
+            task: true
+            progressMessage: _("Please wait, the servers are being queried ...")
+      - template: delete
+        execute:
+          type: request
+          request:
+            service: RemoteStatus
+            method: deleteHost
+            params:
+              uuid: "{{ _selected[0].uuid }}"

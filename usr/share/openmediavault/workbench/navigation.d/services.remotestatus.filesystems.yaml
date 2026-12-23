@@ -1,0 +1,11 @@
+version: "1.0"
+type: navigation-item
+data:
+  path: "services.remotestatus.filesystems"
+  position: 20
+  text: _("File Systems")
+  icon: "mdi:harddisk"
+  url: "/services/remotestatus/filesystems"
+  permissions:
+    role:
+      - admin

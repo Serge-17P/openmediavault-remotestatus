@@ -1,0 +1,19 @@
+version: "1.0"
+type: component
+data:
+  name: omv-services-remotestatus-setup-text-page
+  type: textPage
+  config:
+    title: _("Setup script")
+    subTitle: _("Copy this script with the button above and run it as root on the remote server. It creates a user whose SSH key can only display the server status. Finally, compare the displayed fingerprints and trust the host key in the server list.")
+    hasCopyToClipboardButton: true
+    wrapText: false
+    request:
+      service: RemoteStatus
+      get:
+        method: getSetup
+        params:
+          uuid: "{{ _routeParams.uuid }}"
+    buttons:
+      - template: back
+        url: "/services/remotestatus/servers"

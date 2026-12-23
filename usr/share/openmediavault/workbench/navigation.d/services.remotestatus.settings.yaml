@@ -1,0 +1,11 @@
+version: "1.0"
+type: navigation-item
+data:
+  path: "services.remotestatus.settings"
+  position: 40
+  text: _("Settings")
+  icon: "mdi:cog"
+  url: "/services/remotestatus/settings"
+  permissions:
+    role:
+      - admin

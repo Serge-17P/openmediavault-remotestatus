@@ -1,0 +1,93 @@
+version: "1.0"
+type: component
+data:
+  name: omv-services-remotestatus-filesystems-datatable-page
+  type: datatablePage
+  config:
+    autoReload: 15000
+    hasSearchField: true
+    selectionType: none
+    rowId: id
+    stateId: 0d8e7a35-9d4b-4f0c-a4a5-1f3b7c60d2e8
+    sorters:
+      - dir: asc
+        prop: server
+    store:
+      proxy:
+        service: RemoteStatus
+        get:
+          method: getFilesystems
+          params:
+            start: 0
+            limit: -1
+    columns:
+      - name: _("Server")
+        prop: server
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: text
+      - name: _("State")
+        prop: state
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: chip
+        cellTemplateConfig:
+          map:
+            online:
+              value: _("Online")
+              class: omv-background-color-pair-success
+            offline:
+              value: _("Offline")
+              class: omv-background-color-pair-error
+            error:
+              value: _("Error")
+              class: omv-background-color-pair-error
+            hostkey:
+              value: _("Host key")
+              class: omv-background-color-pair-warning
+            disabled:
+              value: _("Disabled")
+              class: omv-background-color-pair-gray
+            unknown:
+              value: _("Unknown")
+              class: omv-background-color-pair-gray
+      - name: _("Name")
+        prop: name
+        flexGrow: 2
+        sortable: true
+        cellTemplateName: text
+        cellTemplateConfig:
+          tooltip: '{{ device }} ({{ mountpoint }})'
+      - name: _("Type")
+        prop: type
+        flexGrow: 1
+        sortable: true
+        hidden: true
+        cellTemplateName: text
+      - name: _("Size")
+        prop: size
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: template
+        cellTemplateConfig: '{{ size | tobytes | binaryunit }}'
+      - name: _("Available")
+        prop: available
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: template
+        cellTemplateConfig: '{{ available | tobytes | binaryunit }}'
+      - name: _("Used")
+        prop: percentage
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: progressBar
+        cellTemplateConfig:
+          text: '{{ used | tobytes | binaryunit }}'
+          warningThreshold: '{{ usagewarnthreshold }}'
+          decimalPlaces: 0
+      - name: _("Last seen")
+        prop: lastseen
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: template
+        cellTemplateConfig: '{% if lastseen %}{{ lastseen | localedate("datetime") }}{% else %}-{% endif %}'

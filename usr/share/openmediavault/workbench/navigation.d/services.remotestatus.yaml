@@ -1,0 +1,10 @@
+version: "1.0"
+type: navigation-item
+data:
+  path: "services.remotestatus"
+  text: _("Remote Status")
+  icon: "mdi:server-network"
+  url: "/services/remotestatus"
+  permissions:
+    role:
+      - admin

@@ -1,0 +1,77 @@
+version: "1.0"
+type: dashboard-widget
+data:
+  id: 3f0c7c52-6d0e-4b8e-9a53-2f6f0d1b7a10
+  type: datatable
+  reloadPeriod: 15000
+  permissions:
+    role:
+      - admin
+  title: _("Remote Servers")
+  description: _("Displays the state, CPU usage and uptime of the remote servers in a table.")
+  datatable:
+    # The width of a widget is limited, so use only a few narrow columns.
+    columns:
+      - name: _("Server")
+        prop: name
+        flexGrow: 10
+        sortable: false
+        cellTemplateName: text
+        cellTemplateConfig:
+          tooltip: '{% if message %}{{ message | translate }}{% else %}{{ hostname }}{% if version %} (openmediavault {{ version }}){% endif %}{% endif %}'
+      - name: _("State")
+        prop: health
+        flexGrow: 11
+        sortable: false
+        cellTemplateName: chip
+        cellTemplateConfig:
+          map:
+            online:
+              value: _("Online")
+              class: omv-background-color-pair-success
+            warning:
+              value: _("Warning")
+              class: omv-background-color-pair-warning
+            offline:
+              value: _("Offline")
+              class: omv-background-color-pair-error
+            error:
+              value: _("Error")
+              class: omv-background-color-pair-error
+            hostkey:
+              value: _("Host key")
+              class: omv-background-color-pair-warning
+            disabled:
+              value: _("Disabled")
+              class: omv-background-color-pair-gray
+            unknown:
+              value: _("Unknown")
+              class: omv-background-color-pair-gray
+      - name: _("CPU")
+        prop: cpu
+        flexGrow: 9
+        sortable: false
+        cellTemplateName: template
+        cellTemplateConfig: '{% if cpu !== null %}{{ cpu | tofixed(0) }}&nbsp;%{% else %}-{% endif %}'
+      - name: _("Uptime")
+        prop: uptime
+        flexGrow: 10
+        sortable: false
+        cellTemplateName: template
+        cellTemplateConfig: '{% if uptime === null %}-{% elif uptime >= 8640000 %}{{ uptime // 86400 }}&nbsp;d{% elif uptime >= 86400 %}{{ uptime // 86400 }}&nbsp;d&nbsp;{{ (uptime % 86400) // 3600 }}&nbsp;h{% elif uptime >= 3600 %}{{ uptime // 3600 }}&nbsp;h{% else %}{{ uptime // 60 }}&nbsp;min{% endif %}'
+    store:
+      proxy:
+        service: RemoteStatus
+        get:
+          method: getStatus
+          params:
+            start: 0
+            limit: -1
+      filters:
+        - operator: ne
+          arg0:
+            prop: state
+          arg1: disabled
+    sorters:
+      - prop: name
+        dir: asc
