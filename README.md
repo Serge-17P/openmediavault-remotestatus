@@ -36,20 +36,18 @@ problem is solved.
 Install the plugin **only on the server that displays the status**. It must not be
 installed on the remote servers, they only need the setup script, see below.
 
-Download the `.deb` file from the [releases](../../releases). openmediavault 8 has no
-button to upload a package in the web interface, so the file is installed from the command line. First copy it to the
-server. Run this in a terminal **on your computer** (on Windows in PowerShell), in
-the folder of the downloaded file, not on the server:
+openmediavault 8 has no button to upload a package in the web interface, so the
+plugin is installed from the command line. Log in to the server as root, e.g. with
+`ssh root@SERVER`, and run these commands there:
 
 ```sh
-scp openmediavault-remotestatus_8.0.0_all.deb root@SERVER:/tmp/
-```
-
-Then log in to the server (`ssh root@SERVER`) and run this **on the server**:
-
-```sh
+wget -P /tmp https://github.com/Serge-17P/openmediavault-remotestatus/releases/download/8.0.0/openmediavault-remotestatus_8.0.0_all.deb
 apt install /tmp/openmediavault-remotestatus_8.0.0_all.deb
 ```
+
+If the server has no access to the internet, download the file from the releases
+page of this project on your computer, and copy it to `/tmp` on the server, e.g.
+with `scp`.
 
 Finally reload the web interface in the browser with Ctrl + F5.
 
