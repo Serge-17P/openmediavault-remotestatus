@@ -13,6 +13,10 @@ in the web interface:
 The information is available in **Services | Remote Status** and as two
 dashboard widgets (servers and file systems).
 
+![Dashboard widgets with the state, CPU usage, uptime and storage of a remote server](docs/dashboard.png)
+
+![Status page of the plugin](docs/status.png)
+
 A notification is sent if a server is offline for some time, a file system is
 almost full, a RAID is degraded or the host key has changed, and again when the
 problem is solved.
